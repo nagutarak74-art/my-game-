@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>FPS Shooting Game</title>
+<style>
+  body { margin: 0; overflow: hidden; background: black; }
+  #aim {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    width: 20px;
+    height: 20px;
+    margin-left: -10px;
+    margin-top: -10px;
+    border: 2px solid red;
+    border-radius: 50%;
+  }
+</style>
+</head>
+<body>
+<div id="aim"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.152.2/build/three.min.js"></script>
+
+<script>
+let scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87ceeb);
+
+let camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+camera.position.y = 1.6;
+
+let renderer = new THREE.WebGLRenderer();
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.body.appendChild(renderer.domElement);
+
+// Light
+let light = new THREE.HemisphereLight(0xffffff, 0x444444);
+scene.add(light);
+
+// Ground
+let ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(200, 200),
+  new THREE.MeshStandardMaterial({color: 0x228B22})
+);
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
+
+// Enemy
+let enemy = new THREE.Mesh(
+  new THREE.BoxGeometry(1, 2, 1),
+  new THREE.MeshStandardMaterial({color: 0xff0000})
+);
+enemy.position.z = -10;
+scene.add(enemy);
+
+// Controls
+let keys = {};
+document.addEventListener('keydown', e => keys[e.code] = true);
+document.addEventListener('keyup', e => keys[e.code] = false);
+
+// Mouse look
+document.body.requestPointerLock = document.body.requestPointerLock;
+document.body.onclick = () => document.body.requestPointerLock();
+
+document.addEventListener('mousemove', e => {
+  if (document.pointerLockElement === document.body) {
+    camera.rotation.y -= e.movementX * 0.002;
+    camera.rotation.x -= e.movementY * 0.002;
+    camera.rotation.x = Math.max(-Math.PI/2, Math.min(Math.PI/2, camera.rotation.x));
+  }
+});
+
+// Shooting
+document.addEventListener('click', () => {
+  let raycaster = new THREE.Raycaster();
+  raycaster.setFromCamera(new THREE.Vector2(0,0), camera);
+  let hits = raycaster.intersectObject(enemy);
+  if (hits.length > 0) {
+    enemy.position.z = -20;
+    alert("Enemy Down!");
+  }
+});
+
+function animate() {
+  requestAnimationFrame(animate);
+
+  if (keys["KeyW"]) camera.translateZ(-0.1);
+  if (keys["KeyS"]) camera.translateZ(0.1);
+  if (keys["KeyA"]) camera.translateX(-0.1);
+  if (keys["KeyD"]) camera.translateX(0.1);
+
+  renderer.render(scene, camera);
+}
+animate();
+</script>
+</body>
+</html>
