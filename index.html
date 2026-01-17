@@ -2,97 +2,178 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>FPS Shooting Game</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Paper.io on White Globe</title>
 <style>
-  body { margin: 0; overflow: hidden; background: black; }
-  #aim {
-    position: fixed;
-    top: 50%;
-    left: 50%;
-    width: 20px;
-    height: 20px;
-    margin-left: -10px;
-    margin-top: -10px;
-    border: 2px solid red;
-    border-radius: 50%;
-  }
+  body { margin:0; overflow:hidden; background:#000; touch-action:none; }
+  canvas { display:block; position:absolute; top:0; left:0; }
 </style>
 </head>
 <body>
-<div id="aim"></div>
+<canvas id="gameCanvas"></canvas>
 
-<script src="https://cdn.jsdelivr.net/npm/three@0.152.2/build/three.min.js"></script>
-
+<script src="https://cdn.jsdelivr.net/npm/three@0.153.0/build/three.min.js"></script>
 <script>
-let scene = new THREE.Scene();
-scene.background = new THREE.Color(0x87ceeb);
-
-let camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
-camera.position.y = 1.6;
-
-let renderer = new THREE.WebGLRenderer();
+// ---------------- 3D White Globe Setup ----------------
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth/window.innerHeight, 0.1, 1000);
+const renderer = new THREE.WebGLRenderer({canvas:document.getElementById('gameCanvas'), antialias:true});
 renderer.setSize(window.innerWidth, window.innerHeight);
-document.body.appendChild(renderer.domElement);
 
 // Light
-let light = new THREE.HemisphereLight(0xffffff, 0x444444);
+const light = new THREE.DirectionalLight(0xffffff, 1);
+light.position.set(5,5,5);
 scene.add(light);
+scene.add(new THREE.AmbientLight(0xffffff,0.4));
 
-// Ground
-let ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(200, 200),
-  new THREE.MeshStandardMaterial({color: 0x228B22})
-);
-ground.rotation.x = -Math.PI / 2;
-scene.add(ground);
+// White Globe
+const geometry = new THREE.SphereGeometry(5, 64, 64);
+const material = new THREE.MeshPhongMaterial({color:0xffffff});
+const globe = new THREE.Mesh(geometry, material);
+scene.add(globe);
+camera.position.z = 12;
 
-// Enemy
-let enemy = new THREE.Mesh(
-  new THREE.BoxGeometry(1, 2, 1),
-  new THREE.MeshStandardMaterial({color: 0xff0000})
-);
-enemy.position.z = -10;
-scene.add(enemy);
+// ---------------- 2D Overlay Setup ----------------
+const canvas2d = document.createElement('canvas');
+canvas2d.width = window.innerWidth;
+canvas2d.height = window.innerHeight;
+canvas2d.style.position = 'absolute';
+canvas2d.style.top = '0';
+canvas2d.style.left = '0';
+canvas2d.style.pointerEvents = 'none';
+document.body.appendChild(canvas2d);
+const ctx = canvas2d.getContext('2d');
 
-// Controls
-let keys = {};
-document.addEventListener('keydown', e => keys[e.code] = true);
-document.addEventListener('keyup', e => keys[e.code] = false);
+// ---------------- Player Setup ----------------
+const player = { 
+  x: window.innerWidth/2, 
+  y: window.innerHeight/2, 
+  size: 20, 
+  speed: 5, 
+  color: 'cyan', 
+  trail: [], 
+  territory: [] 
+};
 
-// Mouse look
-document.body.requestPointerLock = document.body.requestPointerLock;
-document.body.onclick = () => document.body.requestPointerLock();
+// ---------------- Joystick ----------------
+const joystick = { 
+  baseX: 100, 
+  baseY: window.innerHeight-150, 
+  baseRadius: 50, 
+  stickX: 100, 
+  stickY: window.innerHeight-150, 
+  stickRadius: 25, 
+  touched: false 
+};
 
-document.addEventListener('mousemove', e => {
-  if (document.pointerLockElement === document.body) {
-    camera.rotation.y -= e.movementX * 0.002;
-    camera.rotation.x -= e.movementY * 0.002;
-    camera.rotation.x = Math.max(-Math.PI/2, Math.min(Math.PI/2, camera.rotation.x));
-  }
-});
-
-// Shooting
-document.addEventListener('click', () => {
-  let raycaster = new THREE.Raycaster();
-  raycaster.setFromCamera(new THREE.Vector2(0,0), camera);
-  let hits = raycaster.intersectObject(enemy);
-  if (hits.length > 0) {
-    enemy.position.z = -20;
-    alert("Enemy Down!");
-  }
-});
-
-function animate() {
-  requestAnimationFrame(animate);
-
-  if (keys["KeyW"]) camera.translateZ(-0.1);
-  if (keys["KeyS"]) camera.translateZ(0.1);
-  if (keys["KeyA"]) camera.translateX(-0.1);
-  if (keys["KeyD"]) camera.translateX(0.1);
-
-  renderer.render(scene, camera);
+// ---------------- AI Players ----------------
+const aiColors = ['red','green','orange','purple','yellow','pink','lime'];
+const aiPlayers = [];
+for(let i=0;i<7;i++){
+  aiPlayers.push({
+    x: Math.random()*window.innerWidth,
+    y: Math.random()*window.innerHeight,
+    size: 20,
+    speed: 2 + Math.random()*2,
+    color: aiColors[i],
+    trail: [],
+    dirX: Math.random()<0.5?-1:1,
+    dirY: Math.random()<0.5?-1:1
+  });
 }
-animate();
-</script>
-</body>
-</html>
+
+// ---------------- Touch Controls ----------------
+canvas2d.addEventListener('touchstart', e=>{
+  const t = e.touches[0];
+  if(Math.hypot(t.clientX - joystick.baseX, t.clientY - joystick.baseY) < joystick.baseRadius){
+    joystick.touched=true;
+    joystick.stickX=t.clientX; joystick.stickY=t.clientY;
+  }
+});
+
+canvas2d.addEventListener('touchmove', e=>{
+  if(!joystick.touched) return;
+  const t = e.touches[0];
+  let dx = t.clientX - joystick.baseX;
+  let dy = t.clientY - joystick.baseY;
+  const dist = Math.hypot(dx,dy);
+  const max = joystick.baseRadius;
+  if(dist>max){ dx = dx/dist*max; dy = dy/dist*max; }
+  joystick.stickX = joystick.baseX + dx;
+  joystick.stickY = joystick.baseY + dy;
+  player.x += dx/max*player.speed;
+  player.y += dy/max*player.speed;
+});
+
+canvas2d.addEventListener('touchend', e=>{
+  joystick.touched=false;
+  joystick.stickX = joystick.baseX;
+  joystick.stickY = joystick.baseY;
+});
+
+// ---------------- Utility Functions ----------------
+function isCollidingTrail(px, py, trail){
+  for(let i=0;i<trail.length-10;i++){
+    const t = trail[i];
+    if(Math.hypot(px-t.x, py-t.y)<player.size) return true;
+  }
+  return false;
+}
+
+function fillTerritory(p){
+  if(p.trail.length<3) return;
+  p.territory.push([...p.trail]);
+  p.trail=[];
+}
+
+// ---------------- Game Update ----------------
+function update(){
+  // Player trail
+  player.trail.push({x:player.x, y:player.y});
+  if(player.trail.length>200) player.trail.shift();
+  if(isCollidingTrail(player.x, player.y, player.trail)) fillTerritory(player);
+
+  // Keep player inside screen
+  player.x = Math.max(0, Math.min(player.x, window.innerWidth));
+  player.y = Math.max(0, Math.min(player.y, window.innerHeight));
+
+  // AI movement
+  for(let ai of aiPlayers){
+    ai.x += ai.dirX*ai.speed;
+    ai.y += ai.dirY*ai.speed;
+    if(ai.x<0 || ai.x>window.innerWidth) ai.dirX*=-1;
+    if(ai.y<0 || ai.y>window.innerHeight) ai.dirY*=-1;
+    ai.trail.push({x:ai.x, y:ai.y});
+    if(ai.trail.length>200) ai.trail.shift();
+  }
+}
+
+// ---------------- Game Draw ----------------
+function draw2D(){
+  ctx.clearRect(0,0,canvas2d.width,canvas2d.height);
+
+  const allPlayers = [player, ...aiPlayers];
+
+  // Draw territories
+  for(let p of allPlayers){
+    ctx.fillStyle = p.color;
+    for(let poly of p.territory){
+      ctx.beginPath();
+      ctx.moveTo(poly[0].x, poly[0].y);
+      for(let i=1;i<poly.length;i++) ctx.lineTo(poly[i].x, poly[i].y);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  // Draw trails and players
+  for(let p of allPlayers){
+    ctx.fillStyle = p.color;
+    for(let t of p.trail) ctx.fillRect(t.x, t.y, p.size, p.size);
+    ctx.fillStyle='white';
+    ctx.fillRect(p.x, p.y, p.size, p.size);
+  }
+
+  // Draw joystick
+  ctx.globalAlpha=0.3;
+  ctx.beginPath(); ctx.arc(joystick.baseX, joystick.baseY, joystick.baseRadius,0,Math.PI*2); ctx.fillStyle='white'; ctx.fill(); ctx
